@@ -228,6 +228,9 @@ get_release <- function(env, ref, candidate_release, debug = FALSE) {
   return(chosen_release)
 }
 
+# A Link header entry for the next page; servers may quote the rel value
+rel_next <- '^\\s*<(.+)>;\\s*rel="?next"?\\s*$'
+
 get_data <- function(
   env,
   ref,
@@ -264,10 +267,10 @@ get_data <- function(
       links <- unlist(strsplit(response$headers$link, ","))
       data_message <- content(response, type = "application/json")
       data_set <- data_message[[2]][["data-sets"]][[1]][[2]]
-      if (is.null(series_key) && !any(grepl("rel=next", links))) {
+      if (is.null(series_key) && !any(grepl(rel_next, links))) {
         # Done
         return(data_set)
-      } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+      } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
         # Go to next in series_key
         return(get_data(env, ref, params, series_key, NULL, data_set, debug))
       } else {
@@ -294,10 +297,10 @@ get_data <- function(
       data_message <- content(response, type = "application/json")
       data_set$series <- c(data_set$series,
                            data_message[[2]][["data-sets"]][[1]][[2]]$series)
-      if (is.null(series_key) && !any(grepl("rel=next", links))) {
+      if (is.null(series_key) && !any(grepl(rel_next, links))) {
         # Done
         return(data_set)
-      } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+      } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
         # Go to next in series_key
         return(get_data(env, ref, params, series_key, NULL, data_set, debug))
       } else {
@@ -306,9 +309,9 @@ get_data <- function(
       }
     }
   } else {
-    link_next <- links[grepl("rel=next", links)]
-    link_match <- regexec("^(<)(.+)(>;rel=next)$", link_next)
-    link_parts <- regmatches(link_next, link_match)[[1]][3] |>
+    link_next <- links[grepl(rel_next, links)]
+    link_match <- regexec(rel_next, link_next)
+    link_parts <- regmatches(link_next, link_match)[[1]][2] |>
       URLdecode() |>
       strsplit("\\?") |>
       unlist()
@@ -334,10 +337,10 @@ get_data <- function(
     data_message <- content(response, type = "application/json")
     data_set$series <- c(data_set$series,
                          data_message[[2]][["data-sets"]][[1]][[2]]$series)
-    if (is.null(series_key) && !any(grepl("rel=next", links))) {
+    if (is.null(series_key) && !any(grepl(rel_next, links))) {
       # Done
       return(data_set)
-    } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+    } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
       # Go to next in series_key
       return(get_data(env, ref, params, series_key, NULL, data_set, debug))
     } else {
