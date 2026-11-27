@@ -10,9 +10,10 @@ get_metadata <- function(x) {
 
   attrs <- attr(x, "metadata")
   # Dataflow
-  dataflow_ref <- paste(attrs[[2]][["dataflow"]][[2]]$agencyid,
-                        attrs[[2]][["dataflow"]][[2]]$id,
-                        attrs[[2]][["dataflow"]][[2]]$version,
+  dataflow_ref_parts <- attrs[["dataflow"]][[2]]
+  dataflow_ref <- paste(dataflow_ref_parts$agencyid,
+                        dataflow_ref_parts$id,
+                        dataflow_ref_parts$version,
                         sep = "-")
   response <- GET(env$registry$url,
                   path = paste(c(env$registry$path,
@@ -82,10 +83,12 @@ get_metadata <- function(x) {
       }
     }
   }
-  dataflow_ref <- attrs[[2]][["dataflow"]][[2]] |>
-    (function(x) do.call(sprintf, c("%s:%s(%s)", x)))(x = _)
+  dataflow_ref <- sprintf("%s:%s(%s)",
+                          dataflow_ref_parts$agencyid,
+                          dataflow_ref_parts$id,
+                          dataflow_ref_parts$version)
   data_structure_ref <- dataflow[[2]][["data-structure"]][[2]] |>
-    (function(x) do.call(sprintf, c("%s:%s(%s)", x)))(x = _)
+    (function(x) sprintf("%s:%s(%s)", x$agencyid, x$id, x$version))(x = _)
   metadata <- list(dataflow_ref = dataflow_ref,
                    data_structure_ref = data_structure_ref,
                    concepts = concepts)
