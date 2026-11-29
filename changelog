@@ -1,3 +1,9 @@
+2026-11-27  Byron Botha  <byron@codera.co.za>
+
+	- fixed read_dataset with tidy = TRUE failing with "second argument must be a list"; the dataflow ref is now read from the data set's own metadata
+	- fixed read_dataset returning only the first 1000 series of larger data sets; next-page links with a quoted rel value are now followed
+	- fixed write_dataset method = "validate" and write_database method = "update" sending length-one values as arrays, which the server rejected as malformed
+
 2026-11-06  Byron Botha  <byron@codera.co.za>
 
 	- read_registry, read_database and read_dataset now stop with an error naming each requested id that is not found; previously read_registry returned list() and read_database/read_dataset returned an empty result
@@ -13,6 +19,22 @@
 	- write_registry method = "delete" now supported for all registry structures
 	- write_database method = "delete" deletes data sets, or individual series via series_key
 	- JSON is now written at full precision (digits = NA); previously values were rounded to 4 decimal places
+
+2026-09-21  Byron Botha  <byron@codera.co.za>
+
+	- category schemes can now reference dataflows as well as provision agreements; read_registry/write_registry use a new "type" column on categories ("Dataflow" or "ProvisionAgreement")
+	- an empty API key is no longer stored, so the prompt is shown again on the next call
+
+2026-09-16  Byron Botha  <byron@codera.co.za>
+
+	- authentication now uses an API key, entered in the prompt or set in the ECONDATA_APIKEY environment variable; JWT token and service account login (ECONDATA_CREDENTIALS) are no longer supported and ECONDATA_AUTH_URL is no longer used
+	- removed the jose dependency
+	- data set metadata is now looked up via dataflow refs instead of provision agreement refs, following changes to the data model
+
+2026-09-11  Byron Botha  <byron@codera.co.za>
+
+	- the API key prompt falls back to the R console when the tcltk dialogue fails, e.g. in headless environments
+	- the release argument is only converted to a datetime when given as a full datetime string (e.g. "2020-01-01T00:00:00"); a bare date such as "2020-01-01" is now matched against the release description
 
 2026-03-27  Byron Botha  <byron@codera.co.za>
 
