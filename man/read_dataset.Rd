@@ -36,7 +36,7 @@ read_dataset(id, tidy = TRUE, \dots)
 }
 }
 \details{
-An \href{https://econdata.co.za/}{EconData} account is required to use this function. The user must provide an API token, which can be found on the \emph{Account} page of the online portal; a GUI dialog will prompt the user for their API token. Credentials can also be supplied by setting the ECONDATA_CREDENTIALS environment variable using the syntax: "client_id;client_secret", e.g. \code{Sys.setenv(ECONDATA_CREDENTIALS="client_id;client_secret")}, when available.
+An EconData account is required to use this function. The user must provide an API key, which can be found on the landing page of the online portal. A GUI dialog will prompt the user for their API key. The API key can also be supplied by setting the ECONDATA_APIKEY environment variable.
 }
 \value{
 If \code{tidy = FALSE}, a list of data frames is returned, where the names of the list are the EconData series codes, and each data frame has a single column named 'OBS_VALUE' containing the data, with corresponding dates attached as rownames. Each data frame further has a \code{"metadata"} attribute providing information about the series. The entire list of data frames also has a \code{"metadata"} attribute, providing information about the dataset. If multiple datasets (or versions of a dataset if \code{version} is specified as 'all') are being queried, a list of such lists is returned.
@@ -44,6 +44,8 @@ If \code{tidy = FALSE}, a list of data frames is returned, where the names of th
 If \code{tidy = TRUE} and \code{wide = TRUE} (the default), a single \emph{data.table} is returned where the first column is the date, and the remaining columns are series named by their EconData codes. Each series has two attributes: \code{"label"} provides a variable label combining important metadata from the \code{"metadata"} attribute in the non-tidy format, and \code{"source_identifier"} gives the series code assigned by the original data provider where available. The table has the same dataset-level \code{"metadata"} attribute as the list of data frames if \code{tidy = FALSE}. If multiple datasets are being queried, a list of such \emph{data.table}'s is returned.
 
 If \code{tidy = TRUE} and \code{wide = FALSE} and \code{combine = FALSE} (the default), a named list of two \emph{data.table}'s is returned. The first, \code{"data"}, has columns 'series_key', 'time_period' and 'obs_value' providing the data in a long format. The second, \code{"metadata"}, provides dataset and series-level matadata, with one row for each series. If \code{combine = TRUE}, these two datasets are combined, where all repetitive content is converted to factors for more efficient storage. If multiple datasets are being queried, \code{combine = FALSE} gives a nested list, whereas \code{combine = TRUE} binds everything together to a single long frame. 
+
+Stops with an error if a requested \code{id} is not found.
 }
 \seealso{
 \code{\link{write_dataset}}

@@ -27,23 +27,14 @@ read_registry <- function(structure, tidy = TRUE, ...) {
     env$repository$url <- Sys.getenv("ECONDATA_URL")
     env$registry$url <- Sys.getenv("ECONDATA_URL")
   }
-  if (nchar(Sys.getenv("ECONDATA_AUTH_URL")) != 0) {
-    env$auth$url <- Sys.getenv("ECONDATA_AUTH_URL")
-  }
   params$env <- env
 
 
   # Fetch structure(s) ----
 
   if (is.null(params$file)) {
-    if (exists("econdata_token", envir = .pkgenv)) {
-      token <- unlist(strsplit(get("econdata_token", envir = .pkgenv), " "))[2]
-      payload <- jwt_split(token)$payload
-      if (Sys.time() > as.POSIXct(payload$exp, origin="1970-01-01")) {
-        login_helper(env$auth)
-      }
-    } else {
-      login_helper(env$auth)
+    if (!exists("econdata_apikey", envir = .pkgenv)) {
+      login_helper()
     }
   }
   agencyids <- paste(agencyid, collapse = ",")
@@ -74,6 +65,9 @@ read_registry <- function(structure, tidy = TRUE, ...) {
            "provision-agreement" =
            read_prov_agreement(agencyids, ids, versions, params),
            stop("Specified structure, ", structure, ", is not supported."))
+  if (is.null(params$file)) {
+    check_found(structure_data, agencyid, id, version, structure)
+  }
 
 
   # Process structures ----
@@ -115,7 +109,7 @@ read_agency_schemes <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -218,7 +212,7 @@ read_category_schemes <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -267,7 +261,17 @@ process_category_scheme <- function(structure, params) {
         category[[2]]$description[[2]]
       }
       lapply(category[[2]]$references, function(reference) {
-        list(id = category[[2]]$id,
+        type <- if (reference[[1]] == "#sdmx.infomodel.datastructure.DataflowRef") {
+          "Dataflow"
+        } else if (reference[[1]] == "#sdmx.infomodel.registry.ProvisionAgreementRef") {
+          "ProvisionAgreement"
+        } else {
+          warning("Illegal category scheme reference: ", reference[[1]])
+          "Unknown"
+        }
+
+        list(type = type,
+             id = category[[2]]$id,
              name = category[[2]]$name[[2]],
              description = description,
              reference_agencyid = reference[[2]]$agencyid,
@@ -302,7 +306,7 @@ read_codelists <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
 
@@ -381,7 +385,7 @@ read_concept_schemes <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -472,7 +476,7 @@ read_data_consumer_schemes <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -576,7 +580,7 @@ read_data_provider_schemes <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -624,10 +628,21 @@ process_data_provider_scheme <- function(structure, params) {
       } else {
         data_provider[[2]]$description[[2]]
       }
+      citation <- NA
+      for (annotation in data_provider[[2]]$annotations) {
+        if (identical(annotation$type, "citation")) {
+          en <- Filter(function(text) identical(text[[1]], "en"), annotation$text)
+          if (length(en) > 0) {
+            citation <- en[[1]][[2]]
+            break
+          }
+        }
+      }
       if (length(data_provider[[2]]$contacts) == 0) {
         list(id = data_provider[[2]]$id,
              name = data_provider[[2]]$name[[2]],
              description = description,
+             citation = citation,
              contact_name = NA,
              contact_department = NA,
              contact_email = NA)
@@ -646,6 +661,7 @@ process_data_provider_scheme <- function(structure, params) {
           list(id = data_provider[[2]]$id,
                name = data_provider[[2]]$name[[2]],
                description = description,
+               citation = citation,
                contact_name = contact$name[[2]],
                contact_department = department,
                contact_email = email)
@@ -680,7 +696,7 @@ read_dataflows <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
 
@@ -751,7 +767,7 @@ read_data_structures <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -925,7 +941,7 @@ read_memberlist <- function(agencyids, ids, versions, params) {
                     query = list(agencyids = agencyids,
                                  ids = ids,
                                  versions = versions),
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (response$status_code != 200) {
@@ -968,32 +984,46 @@ process_memberlist <- function(structure, params) {
                        name = structure[[2]]$name[[2]],
                        description = description)
     members <- lapply(structure[[2]]$members, function(member) {
+      annotations <- if (is.null(member[[2]]$annotations)) {
+        "[]"
+      } else {
+        as.character(toJSON(member[[2]]$annotations,
+                            auto_unbox = TRUE,
+                            digits = NA,
+                            null = "null"))
+      }
+      m <- list(id = member[[2]]$id,
+                email = if (is.null(member[[2]]$email)) NA else member[[2]]$email,
+                firstname = if (is.null(member[[2]]$firstname)) NA else member[[2]]$firstname,
+                lastname = if (is.null(member[[2]]$lastname)) NA else member[[2]]$lastname,
+                annotations = annotations)
+      # Members without memberships are kept as a single row of NAs
+      if (length(member[[2]]$memberships) == 0) {
+        return(as.data.frame(c(m,
+                               list(membership_type = NA,
+                                    membership_agencyid = NA,
+                                    membership_parentid = NA,
+                                    membership_parentversion = NA,
+                                    membership_id = NA))))
+      }
       lapply(member[[2]]$memberships, function(membership) {
-        m <- list(id = member[[2]]$id,
-                  annotations = toJSON(lapply(member[[2]]$annotations, unbox)))
-        if (membership[[1]] == "#sdmx.infomodel.base.DataConsumerRef") {
-          c(m,
-            list(membership_type = "data consumer",
-                 membership_agencyid = membership[[2]]$agencyid,
-                 membership_parentid = membership[[2]]$parentid,
-                 membership_parentversion = membership[[2]]$parentversion,
-                 membership_id = membership[[2]]$id))
-        } else if (membership[[1]] == "#sdmx.infomodel.base.DataProviderRef") {
-          c(m,
-            list(membership_type = "data provider",
-                 membership_agencyid = membership[[2]]$agencyid,
-                 membership_parentid = membership[[2]]$parentid,
-                 membership_parentversion = membership[[2]]$parentversion,
-                 membership_id = membership[[2]]$id))
-        } else {
-          stop("Unable to parse reference type: ", membership[[1]])
-        }
+        membership_type <- switch(membership[[1]],
+          "#sdmx.infomodel.base.AgencyRef" = "agency",
+          "#sdmx.infomodel.base.DataConsumerRef" = "data consumer",
+          "#sdmx.infomodel.base.DataProviderRef" = "data provider",
+          stop("Unable to parse reference type: ", membership[[1]]))
+        c(m,
+          list(membership_type = membership_type,
+               membership_agencyid = membership[[2]]$agencyid,
+               membership_parentid = membership[[2]]$parentid,
+               membership_parentversion = membership[[2]]$parentversion,
+               membership_id = membership[[2]]$id))
       }) |>
         do.call(rbind.data.frame, args = _)
     }) |>
       do.call(rbind.data.frame, args = _)
     memberlist$members <- members
-    class(memberlist) <- c(class(memberlist), "memberlist")
+    class(memberlist) <- c(class(memberlist), "eds_memberlist")
     return(memberlist)
   } else {
     message("Processing memberlist: ", params$file, "\n")
@@ -1018,7 +1048,7 @@ read_cons_agreement <- function(agencyids, ids, versions, params) {
           query = list(agencyids = agencyids,
                        ids = ids,
                        versions = versions),
-          add_headers(authorization = get("econdata_token", envir = .pkgenv)),
+          add_headers(authorization = get("econdata_apikey", envir = .pkgenv)),
           accept("application/vnd.sdmx-codera.data+json"))
 
     if (response$status_code != 200) {
@@ -1103,7 +1133,7 @@ read_prov_agreement <- function(agencyids, ids, versions, params) {
           query = list(agencyids = agencyids,
                        ids = ids,
                        versions = versions),
-          add_headers(authorization = get("econdata_token", envir = .pkgenv)),
+          add_headers(authorization = get("econdata_apikey", envir = .pkgenv)),
           accept("application/vnd.sdmx-codera.data+json"))
 
     if (response$status_code != 200) {
@@ -1162,7 +1192,7 @@ process_prov_agreement <- function(structure, params) {
            id = structure[[2]][["data-provider"]][[2]]$id)
     prov_agreement$dataflow <- dataflow
     prov_agreement$data_provider <- data_provider
-    class(prov_agreement) <- c(class(prov_agreement), "eds_provsion_agreement")
+    class(prov_agreement) <- c(class(prov_agreement), "eds_provision_agreement")
     return(prov_agreement)
   } else {
     message("Processing provision agreement: ", params$file, "\n")

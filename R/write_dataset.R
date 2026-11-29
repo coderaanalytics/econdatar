@@ -12,22 +12,13 @@ write_dataset <- function(x, method = "stage", ...) {
     env$repository$url <- Sys.getenv("ECONDATA_URL")
     env$registry$url <- Sys.getenv("ECONDATA_URL")
   }
-  if (nchar(Sys.getenv("ECONDATA_AUTH_URL")) != 0) {
-    env$auth$url <- Sys.getenv("ECONDATA_AUTH_URL")
-  }
 
 
   # Push data message ----
 
   if (is.null(params$file)) {
-    if (exists("econdata_token", envir = .pkgenv)) {
-      token <- unlist(strsplit(get("econdata_token", envir = .pkgenv), " "))[2]
-      payload <- jwt_split(token)$payload
-      if (Sys.time() > as.POSIXct(payload$exp, origin="1970-01-01")) {
-        login_helper(env$auth)
-      }
-    } else {
-      login_helper(env$auth)
+    if (!exists("econdata_apikey", envir = .pkgenv)) {
+      login_helper()
     }
   }
   header <- list()
@@ -58,7 +49,7 @@ write_dataset <- function(x, method = "stage", ...) {
                   list(list(unbox("#sdmx.infomodel.dataset.DataSet"),
                             validate_series(data_set_ref, data_set)))))
     if (!is.null(params$file)) {
-      write(toJSON(data_message, na = "null", always_decimal = TRUE),
+      write(toJSON(data_message, na = "null", always_decimal = TRUE, digits = NA),
             file = params$file)
       message("Data set saved to local storage.\n")
     } else if (method == "stage") {
@@ -71,8 +62,9 @@ write_dataset <- function(x, method = "stage", ...) {
                        body = toJSON(data_message,
                                      na = "null",
                                      always_decimal = TRUE,
+                                     digits = NA,
                                      auto_unbox = TRUE),
-                       add_headers(authorization = get("econdata_token",
+                       add_headers(authorization = get("econdata_apikey",
                                                        envir = .pkgenv)),
                        content_type("application/vnd.sdmx-codera.data+json"),
                        accept_json())
@@ -82,7 +74,7 @@ write_dataset <- function(x, method = "stage", ...) {
         error <- content(response, type = "application/json")
         if (response$status_code == 400) {
           if (!is.null(error$message) && error$message == "Validation error") {
-            stop(toJSON(error, pretty = TRUE))
+            stop(toJSON(error, pretty = TRUE, digits = NA))
           } else {
             stop(error)
           }
@@ -99,8 +91,10 @@ write_dataset <- function(x, method = "stage", ...) {
                                     "validate", sep = "/"),
                        body = toJSON(data_message,
                                      na = "null",
-                                     always_decimal = TRUE),
-                       add_headers(authorization = get("econdata_token",
+                                     always_decimal = TRUE,
+                                     digits = NA,
+                                     auto_unbox = TRUE),
+                       add_headers(authorization = get("econdata_apikey",
                                                        envir = .pkgenv)),
                        content_type("application/vnd.sdmx-codera.data+json"),
                        accept_json())
@@ -110,7 +104,7 @@ write_dataset <- function(x, method = "stage", ...) {
         error <- content(response, type = "application/json")
         if (response$status_code == 400) {
           if (!is.null(error$message) && error$message == "Validation error") {
-            stop(toJSON(error, pretty = TRUE))
+            stop(toJSON(error, pretty = TRUE, digits = NA))
           } else {
             stop(error)
           }

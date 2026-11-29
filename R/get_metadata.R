@@ -4,43 +4,22 @@ get_metadata <- function(x) {
     env$repository$url <- Sys.getenv("ECONDATA_URL")
     env$registry$url <- Sys.getenv("ECONDATA_URL")
   }
-  if (nchar(Sys.getenv("ECONDATA_AUTH_URL")) != 0) {
-    env$auth$url <- Sys.getenv("ECONDATA_AUTH_URL")
-  }
 
 
   # Fetch data structure definition (metadata) ----
 
-  # Provision agreement
   attrs <- attr(x, "metadata")
-  provision_agreement_ref <- paste(attrs[["provision-agreement"]][[2]]$agencyid,
-                                   attrs[["provision-agreement"]][[2]]$id,
-                                   attrs[["provision-agreement"]][[2]]$version,
-                                   sep = "-")
-  response <- GET(env$registry$url,
-                  path = paste(c(env$registry$path,
-                                 "provisionagreements",
-                                 provision_agreement_ref), collapse = "/"),
-                  add_headers(authorization = get("econdata_token",
-                                                  envir = .pkgenv)),
-                  accept("application/vnd.sdmx-codera.data+json"))
-  if (response$status_code != 200) {
-    stop(content(response, type = "application/json", encoding = "UTF-8"))
-  }
-  data_message <- content(response,
-                          type = "application/json",
-                          encoding = "UTF-8")
-  provision_agreement <- data_message[[2]]$structures[["provision-agreements"]][[1]]
   # Dataflow
-  dataflow_ref <- paste(provision_agreement[[2]][["dataflow"]][[2]]$agencyid,
-                        provision_agreement[[2]][["dataflow"]][[2]]$id,
-                        provision_agreement[[2]][["dataflow"]][[2]]$version,
+  dataflow_ref_parts <- attrs[["dataflow"]][[2]]
+  dataflow_ref <- paste(dataflow_ref_parts$agencyid,
+                        dataflow_ref_parts$id,
+                        dataflow_ref_parts$version,
                         sep = "-")
   response <- GET(env$registry$url,
                   path = paste(c(env$registry$path,
                                  "dataflows",
                                  dataflow_ref), collapse = "/"),
-                  add_headers(authorization = get("econdata_token",
+                  add_headers(authorization = get("econdata_apikey",
                                                   envir = .pkgenv)),
                   accept("application/vnd.sdmx-codera.data+json"))
   if (response$status_code != 200) {
@@ -60,7 +39,7 @@ get_metadata <- function(x) {
                                  "datastructures",
                                  data_structure_ref), collapse = "/"),
                   query = list(relations = "references"),
-                  add_headers(authorization = get("econdata_token",
+                  add_headers(authorization = get("econdata_apikey",
                                                   envir = .pkgenv)),
                   accept("application/vnd.sdmx-codera.data+json"))
   if (response$status_code != 200) {
@@ -104,14 +83,13 @@ get_metadata <- function(x) {
       }
     }
   }
-  data_provider_ref <- provision_agreement[[2]][["data-provider"]][[2]] |>
-    (function(x) do.call(sprintf, c("%s:%s(%s):%s", x)))(x = _)
-  dataflow_ref <- provision_agreement[[2]][["dataflow"]][[2]] |>
-    (function(x) do.call(sprintf, c("%s:%s(%s)", x)))(x = _)
+  dataflow_ref <- sprintf("%s:%s(%s)",
+                          dataflow_ref_parts$agencyid,
+                          dataflow_ref_parts$id,
+                          dataflow_ref_parts$version)
   data_structure_ref <- dataflow[[2]][["data-structure"]][[2]] |>
-    (function(x) do.call(sprintf, c("%s:%s(%s)", x)))(x = _)
-  metadata <- list(data_provider_ref = data_provider_ref,
-                   dataflow_ref = dataflow_ref,
+    (function(x) sprintf("%s:%s(%s)", x$agencyid, x$id, x$version))(x = _)
+  metadata <- list(dataflow_ref = dataflow_ref,
                    data_structure_ref = data_structure_ref,
                    concepts = concepts)
   return(metadata)

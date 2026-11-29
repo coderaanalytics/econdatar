@@ -27,9 +27,6 @@ read_dataset <- function(id, tidy = TRUE, ...) {
     env$repository$url <- Sys.getenv("ECONDATA_URL")
     env$registry$url <- Sys.getenv("ECONDATA_URL")
   }
-  if (nchar(Sys.getenv("ECONDATA_AUTH_URL")) != 0) {
-    env$auth$url <- Sys.getenv("ECONDATA_AUTH_URL")
-  }
 
 
   # Fetch data set(s) ----
@@ -45,14 +42,8 @@ read_dataset <- function(id, tidy = TRUE, ...) {
       })
     message("Data set(s) successfully retrieved from local storage.\n")
   } else {
-    if (exists("econdata_token", envir = .pkgenv)) {
-      token <- unlist(strsplit(get("econdata_token", envir = .pkgenv), " "))[2]
-      payload <- jwt_split(token)$payload
-      if (Sys.time() > as.POSIXct(payload$exp, origin = "1970-01-01")) {
-        login_helper(env$auth)
-      }
-    } else {
-      login_helper(env$auth)
+    if (!exists("econdata_apikey", envir = .pkgenv)) {
+      login_helper()
     }
     query_params <- list()
     query_params$agencyids <- paste(agencyid, collapse = ",")
@@ -61,7 +52,7 @@ read_dataset <- function(id, tidy = TRUE, ...) {
     response <- GET(env$repository$url,
                     path = c(env$repository$path, "/datasets"),
                     query = query_params,
-                    add_headers(authorization = get("econdata_token",
+                    add_headers(authorization = get("econdata_apikey",
                                                     envir = .pkgenv)),
                     accept("application/vnd.sdmx-codera.data+json"))
     if (params$debug) {
@@ -71,6 +62,8 @@ read_dataset <- function(id, tidy = TRUE, ...) {
       stop(content(response, type = "application/json"))
     }
     data_message <- content(response, type = "application/json")
+    check_found(data_message[[2]][["data-sets"]], agencyid, id, version,
+                "data set")
   }
 
 
@@ -165,7 +158,7 @@ read_econdata <- function(id, tidy = FALSE, ...) {
 get_release <- function(env, ref, candidate_release, debug = FALSE) {
   if (candidate_release != "unreleased") {
     chosen_release <- tryCatch({
-      if (grepl("^\\d{4}-\\d{1,2}-\\d{1,2}(T\\d{1,2}:\\d{1,2}:\\d{1,2})?$",
+      if (grepl("^\\d{4}-\\d{1,2}-\\d{1,2}T\\d{1,2}:\\d{1,2}:\\d{1,2}$",
                 candidate_release,
                 perl = TRUE)) {
         release <- as.POSIXct(candidate_release, format = "%Y-%m-%dT%H:%M:%S")
@@ -181,7 +174,7 @@ get_release <- function(env, ref, candidate_release, debug = FALSE) {
                                    "datasets",
                                    ref,
                                    "release", sep = "/"),
-                      add_headers(authorization = get("econdata_token",
+                      add_headers(authorization = get("econdata_apikey",
                                                       envir = .pkgenv)),
                       accept_json())
       if (debug) {
@@ -235,6 +228,9 @@ get_release <- function(env, ref, candidate_release, debug = FALSE) {
   return(chosen_release)
 }
 
+# A Link header entry for the next page; servers may quote the rel value
+rel_next <- '^\\s*<(.+)>;\\s*rel="?next"?\\s*$'
+
 get_data <- function(
   env,
   ref,
@@ -257,7 +253,7 @@ get_data <- function(
                                    "datasets",
                                    ref, sep = "/"),
                       query = params,
-                      add_headers(authorization = get("econdata_token",
+                      add_headers(authorization = get("econdata_apikey",
                                                       envir = .pkgenv)),
                       accept("application/vnd.sdmx-codera.data+json"))
       if (debug) {
@@ -271,10 +267,10 @@ get_data <- function(
       links <- unlist(strsplit(response$headers$link, ","))
       data_message <- content(response, type = "application/json")
       data_set <- data_message[[2]][["data-sets"]][[1]][[2]]
-      if (is.null(series_key) && !any(grepl("rel=next", links))) {
+      if (is.null(series_key) && !any(grepl(rel_next, links))) {
         # Done
         return(data_set)
-      } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+      } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
         # Go to next in series_key
         return(get_data(env, ref, params, series_key, NULL, data_set, debug))
       } else {
@@ -289,7 +285,7 @@ get_data <- function(
                                    "datasets",
                                    ref, sep = "/"),
                       query = params,
-                      add_headers(authorization = get("econdata_token",
+                      add_headers(authorization = get("econdata_apikey",
                                                       envir = .pkgenv)),
                       accept("application/vnd.sdmx-codera.data+json"))
       if (debug) {
@@ -301,10 +297,10 @@ get_data <- function(
       data_message <- content(response, type = "application/json")
       data_set$series <- c(data_set$series,
                            data_message[[2]][["data-sets"]][[1]][[2]]$series)
-      if (is.null(series_key) && !any(grepl("rel=next", links))) {
+      if (is.null(series_key) && !any(grepl(rel_next, links))) {
         # Done
         return(data_set)
-      } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+      } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
         # Go to next in series_key
         return(get_data(env, ref, params, series_key, NULL, data_set, debug))
       } else {
@@ -313,9 +309,9 @@ get_data <- function(
       }
     }
   } else {
-    link_next <- links[grepl("rel=next", links)]
-    link_match <- regexec("^(<)(.+)(>;rel=next)$", link_next)
-    link_parts <- regmatches(link_next, link_match)[[1]][3] |>
+    link_next <- links[grepl(rel_next, links)]
+    link_match <- regexec(rel_next, link_next)
+    link_parts <- regmatches(link_next, link_match)[[1]][2] |>
       URLdecode() |>
       strsplit("\\?") |>
       unlist()
@@ -329,7 +325,7 @@ get_data <- function(
               return(y)
             }) |>
             unlist(recursive = FALSE),
-          add_headers(authorization = get("econdata_token", envir = .pkgenv)),
+          add_headers(authorization = get("econdata_apikey", envir = .pkgenv)),
           accept("application/vnd.sdmx-codera.data+json"))
     if (debug) {
       message("Request URL: ", response$request$url, "\n")
@@ -341,10 +337,10 @@ get_data <- function(
     data_message <- content(response, type = "application/json")
     data_set$series <- c(data_set$series,
                          data_message[[2]][["data-sets"]][[1]][[2]]$series)
-    if (is.null(series_key) && !any(grepl("rel=next", links))) {
+    if (is.null(series_key) && !any(grepl(rel_next, links))) {
       # Done
       return(data_set)
-    } else if (!is.null(series_key) && !any(grepl("rel=next", links))) {
+    } else if (!is.null(series_key) && !any(grepl(rel_next, links))) {
       # Go to next in series_key
       return(get_data(env, ref, params, series_key, NULL, data_set, debug))
     } else {
